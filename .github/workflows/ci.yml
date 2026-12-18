@@ -1,0 +1,36 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.3"
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Check code
+        run: |
+          uv run ruff check
+          uv run ruff format --check
+      - name: Build and start API with PostgreSQL
+        run: |
+          cp .env.example .env
+          export JWT_SECRET=$(openssl rand -hex 32)
+          echo "JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"
+          docker compose config --quiet
+          docker compose -f docker-compose.dev.yml up -d --build --wait
+      - name: Test CRUD and migrations
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+          uv run pytest -q
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.dev.yml logs
