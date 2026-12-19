@@ -1,50 +1,62 @@
-# GDGoC DUT · FastAPI Boilerplate
+# GDGoC DUT FastAPI Boilerplate
 
-Ví dụ CRUD User dùng FastAPI, Pydantic, SQLAlchemy Async và PostgreSQL.
-Mỗi module chứa router, service, repository và schema. Các bảng ORM được định nghĩa tập trung.
+A GitHub project template for building a modular FastAPI backend with Python 3.13, uv, SQLAlchemy Async, and PostgreSQL 17. The sample application includes user management, JWT authentication, role checks, SQL migrations, and integration tests.
 
-## Chuẩn bị
+**Use this as a starting point.** The sample roles, public registration policy, seed accounts, and deployment settings are examples. Review [what to customize](#what-to-customize) before deploying your own application.
 
-Cần Docker Compose v2.20.2 trở lên. Chạy các lệnh từ thư mục gốc của dự án.
+[Use this template](https://github.com/dscdut/python-fastapi-boilerplate/generate) · [Codebase guide](docs/codebase.md) · [Module template](src/modules/template/)
 
-1. Nếu chưa có `.env`, sao chép `.env.example` thành `.env` (PowerShell dùng `Copy-Item .env.example .env`).
-2. Đặt `POSTGRES_PASSWORD` trong `.env` trước khi khởi tạo volume PostgreSQL lần đầu.
-3. Tạo `JWT_SECRET` bằng `uv run python -c "import secrets; print(secrets.token_hex(32))"` hoặc `openssl rand -hex 32`. Ghi kết quả vào `.env`.
-4. Đặt `SEED_ADMIN_PASSWORD` riêng trong `.env` (12–128 ký tự). Không commit file này.
+## Quick start
 
-## CORS
+Run commands from the repository root. The Docker workflow requires Docker with Compose v2.20.2 or later. To run the API directly on your machine, install uv as well.
 
-Đặt `CORS_ORIGINS` trong `.env` dưới dạng mảng JSON rồi khởi động lại API.
-Ví dụ `CORS_ORIGINS=["http://localhost:5173","https://app.example.com"]`.
-Khai báo đúng giao thức, tên miền và cổng của frontend. Dùng `[]` nếu không cần truy cập khác origin.
-API hỗ trợ Bearer token qua header `Authorization`. Khi triển khai, thay các địa chỉ local bằng origin thực tế.
+### 1. Configure the environment
 
-## Chạy bằng Docker
+Copy [`.env.example`](.env.example) to `.env` if the file does not already exist. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell.
 
-**Dev** gồm API tự reload và PostgreSQL 17. API chờ database sẵn sàng rồi chạy migration
-trước khi khởi động. Chạy seed để tạo admin và dữ liệu mẫu.
+| Variable | What to set |
+| --- | --- |
+| `POSTGRES_PASSWORD` | Choose a password before starting PostgreSQL for the first time. Changing this value later does not update an existing database volume. |
+| `JWT_SECRET` | Generate a separate signing secret for each environment. Use `openssl rand -hex 32` or `uv run python -c "import secrets; print(secrets.token_hex(32))"`. |
+| `SEED_ADMIN_PASSWORD` | Set a separate password of 12–128 characters if you plan to run the development seed. |
+| `CORS_ORIGINS` | Supply a JSON array of frontend origins, for example `["http://localhost:5173"]`. Include the scheme and port. Use `[]` to disable cross-origin access. |
+
+Keep `.env` local. Only commit placeholder values in `.env.example`.
+
+### 2. Start the development stack
+
+The [development Compose file](docker-compose.dev.yml) starts PostgreSQL, waits for it to accept connections, runs pending migrations, and starts the API with automatic reload. The second command creates the example accounts.
 
 ```sh
 docker compose -f docker-compose.dev.yml up -d --build --wait
 docker compose -f docker-compose.dev.yml run --rm -e SEED_ADMIN_PASSWORD api python -m src.db.seed
 ```
 
-Dừng bằng `docker compose -f docker-compose.dev.yml stop`. Nếu chỉ sửa file SQL,
-chạy `docker compose -f docker-compose.dev.yml exec api python -m src.db.migrations.runner`.
+Check [readiness](http://127.0.0.1:8000/health/ready) and open [Swagger UI](http://127.0.0.1:8000/docs). PostgreSQL is available on the host at `127.0.0.1:55432` by default.
 
-**Compose mặc định** chỉ chạy API, tắt reload. Cấu hình `POSTGRES_*` trong `.env` cho
-PostgreSQL bên ngoài. Trên Docker Desktop, dùng `host.docker.internal` thay cho `127.0.0.1`
-nếu PostgreSQL chạy trên máy host. Chạy migration riêng trước khi khởi động API.
+Run `docker compose -f docker-compose.dev.yml stop` to stop the stack and retain the database volume.
 
-```sh
-docker compose build api
-docker compose run --rm api python -m src.db.migrations.runner
-docker compose up -d --wait
+### 3. Try an authenticated request
+
+1. Open **Authorize** in Swagger UI. Enter `admin@gdgoc-dut.dev` as the username and your `SEED_ADMIN_PASSWORD` as the password. Leave the client ID and client secret blank.
+2. Select **Authorize**, close the dialog, and run `GET /api/v1/auth/me`. The response should include `"role": "admin"`.
+3. Run `POST /api/v1/users` with the example body below. Replace the password before submitting it.
+
+```json
+{
+  "name": "Minh",
+  "email": "minh@example.com",
+  "password": "replace-with-a-private-password"
+}
 ```
 
-## Chạy API bằng uv trên máy
+Use the returned ID to try `GET`, `PATCH`, and `DELETE` on `/api/v1/users/{user_id}`. For example, send `{"name":"Minh Anh"}` to update the name. A duplicate email returns 409. Invalid input returns 422.
 
-Chọn cách này khi muốn chạy Python trực tiếp. Dừng API Docker trước để giải phóng cổng 8000.
+## Alternative run modes
+
+### Run Python locally with uv
+
+Stop the Docker API first if it already occupies port 8000. The following commands run only PostgreSQL in Docker. If you already have a development database, configure `POSTGRES_*` and skip the Compose command.
 
 ```sh
 uv sync --locked
@@ -54,107 +66,60 @@ uv run python -m src.db.seed
 uv run main.py
 ```
 
-## Đăng nhập trên Swagger
+Press Ctrl+C to stop Uvicorn. Run `docker compose -f docker-compose.dev.yml stop db` to stop the development database.
 
-1. Mở [Swagger UI](http://127.0.0.1:8000/docs), chọn **Authorize**.
-2. Nhập `admin@gdgoc-dut.dev` vào `username` và giá trị `SEED_ADMIN_PASSWORD` vào `password`. Để trống client ID và client secret.
-3. Chọn **Authorize**, đóng hộp thoại rồi gọi `GET /api/v1/auth/me`. Token JWT có hiệu lực 30 phút.
+### Run the API container with an external database
 
-Chỉ admin được dùng `/api/v1/users`. Admin không thể xóa tài khoản admin hoặc sửa email của nó.
-Đăng ký công khai qua `POST /api/v1/auth/register` với `name`, `email`, `password` (10–128 ký tự) luôn tạo member.
-Member đăng nhập và xem hồ sơ của mình qua `/api/v1/auth/me`. Đăng nhập qua `POST /api/v1/auth/login` dùng form `username` và `password`.
-Seed lại không đổi mật khẩu admin đã tạo. Hai user mẫu cũ không có mật khẩu và không thể đăng nhập.
+The [default Compose file](docker-compose.yml) runs only the API with reload disabled. Configure `POSTGRES_*` for a database reachable from the container. On Docker Desktop, use `host.docker.internal` for a database running on the host. Apply migrations separately before starting the API.
 
-PostgreSQL lắng nghe tại `127.0.0.1:55432`. Khi dùng PostgreSQL có sẵn, chỉnh các biến
-`POSTGRES_*` để trỏ tới database phát triển riêng và bỏ qua bước Docker Compose.
-Seed bỏ qua email đã tồn tại. Đổi mật khẩu trong `.env` không tự cập nhật mật khẩu
-của database đã khởi tạo trong volume.
-
-## Refresh token và đăng xuất
-
-Login trả về `access_token`, `refresh_token` và `token_type`. Dùng access token trong
-header `Authorization: Bearer ...`. Chỉ gửi refresh token trong JSON đến hai endpoint sau.
-
-| Endpoint | Body | Kết quả |
-| --- | --- | --- |
-| POST `/api/v1/auth/refresh` | `{"refresh_token":"..."}` | Trả cặp token mới, thay cả hai token bên client |
-| POST `/api/v1/auth/logout` | `{"refresh_token":"..."}` | Thu hồi quyền refresh của phiên, trả 204 |
-
-Mỗi lần đăng nhập tạo một phiên riêng, mặc định hết hạn sau 7 ngày (`REFRESH_TOKEN_DAYS`).
-PostgreSQL lưu hash của refresh token hiện hành trong `refresh_sessions`.
-Mỗi refresh token chỉ dùng một lần. Client cần tránh gửi hai yêu cầu refresh cùng lúc.
-Nếu phát hiện token cũ bị dùng lại, server thu hồi cả phiên đó. Logout không vô hiệu hóa
-access token đã cấp trước hạn 30 phút. Client nên xóa cả hai token khi đăng xuất.
-
-## Health check và giới hạn request
-
-- `GET /health` kiểm tra tiến trình API. `GET /health/ready` thử truy vấn PostgreSQL với timeout 2 giây, trả 503 nếu lỗi. Docker dùng endpoint thứ hai.
-- Các route Auth và Users dùng chung hạn mức theo IP trong từng cửa sổ 60 giây. Mặc định `RATE_LIMIT_PER_MINUTE=120`.
-- Login, register và refresh còn có hạn mức riêng cho từng endpoint, mặc định `AUTH_LIMIT_PER_MINUTE=10`. Khi nhận 429, chờ số giây trong header `Retry-After`.
-- Bộ đếm lưu trong RAM của từng worker, mất khi khởi động lại. Nếu chạy nhiều worker hoặc replica, cần bộ đếm dùng chung để áp hạn mức toàn hệ thống. Health check và Swagger không dùng hạn mức này.
-
-## Transaction dùng chung
-
-Import `Session` từ `src.infrastructure.database.session` làm tham số dependency cho route.
-Các repository dùng cùng session trong request. Dùng `flush()` để lấy ID hoặc kiểm tra
-ràng buộc, không tự commit tại repository. Dependency commit trước khi gửi response nếu
-handler hoàn tất bình thường và rollback khi có exception. Trả trực tiếp `JSONResponse`
-với mã lỗi vẫn là hoàn tất bình thường. Hãy raise exception nếu cần rollback.
-
-## Thử CRUD
-
-| Method | Path | Kết quả |
-| --- | --- | --- |
-| POST | `/api/v1/users` | Tạo user, trả 201 |
-| GET | `/api/v1/users?offset=0&limit=20` | Danh sách theo ID tăng dần, tối đa 100 mỗi trang |
-| GET | `/api/v1/users/{user_id}` | Chi tiết user |
-| PATCH | `/api/v1/users/{user_id}` | Sửa tên hoặc email |
-| DELETE | `/api/v1/users/{user_id}` | Xóa user, trả 204 |
-
-Trong Swagger, chọn POST → Try it out, nhập JSON rồi nhấn Execute.
-
-```json
-{
-  "name": "Minh",
-    "email": "minh@example.com",
-    "password": "replace-with-a-private-password"
-}
+```sh
+docker compose build api
+docker compose run --rm api python -m src.db.migrations.runner
+docker compose up -d --wait
 ```
 
-Dùng `id` trả về để thử GET, PATCH với `{"name": "Minh Anh"}` và DELETE.
-GET lại sau khi xóa sẽ trả 404. Email trùng trả 409. Dữ liệu không hợp lệ trả 422.
+## API reference
 
-## Lần theo một request
+All routes below use the `/api/v1` prefix. See [Swagger UI](http://127.0.0.1:8000/docs) for request and response schemas.
 
-[main.py](main.py) khởi chạy Uvicorn. [create_app()](src/app.py) đăng ký router và xử lý lỗi.
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /auth/register` | Public registration. Accepts name, email, and a 10–128 character password. Creates a member. |
+| `POST /auth/login` | Accepts form fields `username` (email) and `password`. Returns a token pair. |
+| `GET /auth/me` | Returns the account associated with the bearer token. |
+| `POST /auth/refresh` | Exchanges a refresh token for a new pair. |
+| `POST /auth/logout` | Revokes the refresh session and returns 204. |
+| `POST /users` | Creates a member and returns 201. Requires an administrator. |
+| `GET /users?offset=0&limit=20` | Lists users in ascending ID order, up to 100 per page. Requires an administrator. |
+| `GET /users/{user_id}` | Retrieves a user. Requires an administrator. |
+| `PATCH /users/{user_id}` | Updates a name or email. Admin email addresses are protected. Requires an administrator. |
+| `DELETE /users/{user_id}` | Deletes a user and returns 204. Admin accounts are protected. Requires an administrator. |
 
-1. [router.py](src/modules/user/router.py) nhận POST. FastAPI dùng [UserCreate](src/modules/user/schemas.py) để kiểm tra JSON và gọi `get_user_service()` để cấp service cho request.
-2. [session.py](src/infrastructure/database/session.py) mở session từ [engine](src/infrastructure/database/engine.py) dùng chung. Router truyền session vào repository rồi truyền repository vào service.
-3. [service.py](src/modules/user/service.py) chuẩn hóa email thành chữ thường và tạo [User](src/infrastructure/database/models/user.py).
-4. [repository.py](src/modules/user/repository.py) lưu user vào PostgreSQL. Ràng buộc unique của database ngăn hai request tạo cùng email.
-5. FastAPI dùng `UserResponse` để trả về `id`, `name`, `email`, `role`. Dependency đóng session sau request.
+Send the access token in `Authorization: Bearer <access_token>`. For refresh and logout, send `{"refresh_token":"..."}` as JSON. After a successful refresh, replace **both** tokens. Serialize refresh attempts on the client because replaying a rotated token revokes its session.
 
-## Migration SQL và seed
+## SQL migrations and seed data
 
-[runner.py](src/db/migrations/runner.py) đọc các file SQL theo số thứ tự.
-[001_init.sql](src/db/migrations/001_init.sql) tạo bảng `users`,
-[002_create_roles.sql](src/db/migrations/002_create_roles.sql) tạo bảng `roles`.
-[003_user_auth.sql](src/db/migrations/003_user_auth.sql) thêm hai role, khóa ngoại và cột lưu mật khẩu đã hash.
+The [migration runner](src/db/migrations/runner.py) applies numbered SQL files in order. The first four migrations create users, roles, authentication fields, and refresh sessions. The `_migrations` table records each version, checksum, and application time.
 
-1. Thêm file `NNN_mo_ta.sql` vào `src/db/migrations/`, ví dụ `003_create_products.sql`.
-2. Viết SQL PostgreSQL, không đặt `BEGIN` hay `COMMIT` trong file. Runner tự quản lý transaction cho từng file.
-3. Cập nhật model tương ứng trong `src/infrastructure/database/models/` và import vào [models/__init__.py](src/infrastructure/database/models/__init__.py).
-4. Chạy `uv run python -m src.db.migrations.runner` rồi `uv run pytest -q`.
+1. Add the next numbered file to [src/db/migrations](src/db/migrations/), for example `005_create_products.sql`. Leave transaction control to the runner. Each file runs in its own transaction.
+2. Update the corresponding [SQLAlchemy models](src/infrastructure/database/models/) and export new models from [models/__init__.py](src/infrastructure/database/models/__init__.py).
+3. Run `uv run python -m src.db.migrations.runner` or `docker compose -f docker-compose.dev.yml exec api python -m src.db.migrations.runner`.
 
-Bảng `_migrations` lưu phiên bản, checksum và thời điểm áp dụng. Nếu một file lỗi, runner
-rollback riêng file đó và dừng. Các file đã chạy thành công sẽ được bỏ qua ở lần chạy sau.
-Giữ nguyên tên, thứ tự và nội dung file đã áp dụng. Muốn sửa schema, hãy thêm file mới.
+If a migration fails, the runner rolls back that file and stops. Previously applied files are skipped on subsequent runs. Preserve their names, order, and contents. Add a new migration for further changes.
 
-Đặt seed của từng bảng trong `src/db/seeds/` và gọi theo thứ tự cần thiết từ [src/db/seed.py](src/db/seed.py).
+Add optional seed functions under [src/db/seeds](src/db/seeds/) and call them in dependency order from [seed.py](src/db/seed.py). Rerunning the seed preserves the existing admin password. The two example members have no passwords and cannot sign in.
 
-## Kiểm thử và dừng dịch vụ
+## What to customize
 
-Mỗi test tạo schema PostgreSQL riêng và rollback sau khi chạy. Tài khoản database phát triển cần quyền tạo schema.
+- **Project identity.** Update the package name in [pyproject.toml](pyproject.toml), the API title in [src/app.py](src/app.py), and this README. Run `uv lock` after changing package metadata.
+- **Business rules.** Review public registration, the reserved admin email in [security.py](src/modules/auth/security.py), role checks, and sample records. Start each new module from [the module template](src/modules/template/). Follow the [architecture and request walkthrough](docs/codebase.md).
+- **Session policy.** Access tokens last 30 minutes. Each login starts a separate refresh session lasting seven days by default (`REFRESH_TOKEN_DAYS`). Logout revokes refresh access. An issued access token remains valid until expiry. Discard both tokens on logout.
+- **Rate limits.** Auth and User routes share a per-IP limit of 120 requests per minute (`RATE_LIMIT_PER_MINUTE`). Login, registration, and refresh each have an additional limit of 10 per minute (`AUTH_LIMIT_PER_MINUTE`). Respect `Retry-After` on HTTP 429. Counters reset on restart and are local to each worker. Use a shared store for a deployment-wide limit.
+- **Deployment.** Set explicit frontend origins, database credentials, and signing keys for each environment. Use `GET /health` for liveness and `GET /health/ready` for database readiness. Both routes are outside the API prefix and rate limits.
+
+## Tests and code quality
+
+Run these checks with uv and a development PostgreSQL instance. Database tests use isolated schemas and roll back their changes. The test account needs permission to create schemas.
 
 ```sh
 uv run pytest -q
@@ -162,4 +127,4 @@ uv run ruff check
 uv run ruff format --check
 ```
 
-Dừng API chạy bằng uv với Ctrl+C. Dùng `docker compose -f docker-compose.dev.yml stop db` để dừng PostgreSQL và giữ dữ liệu.
+The [CI workflow](.github/workflows/ci.yml) runs lint and formatting checks, builds the development stack, checks readiness, and runs the test suite.

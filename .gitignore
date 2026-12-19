@@ -1,11 +1,67 @@
-.venv/
-__pycache__/
-*.py[cod]
+# Local settings and credentials
 .env
 .env.*
 !.env.example
+.envrc
+*.key
+*.p12
+*.pfx
+*.pem
+/secrets/
+
+# Local notes, scratch directories and temporary files
+.ask/
+.tmp/
+tmp/
+.temp/
+temp/
+.cache/
+*.tmp
+*.temp
+*.bak
+*.orig
+*~
+
+# Python environments and bytecode
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.pyright/
+.tox/
+.nox/
+.hypothesis/
+
+# Test and build output
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
+build/
 dist/
+*.egg-info/
+.eggs/
+site/
+
+# Logs and local databases
+*.log
+logs/
+*.pid
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+/pgdata/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
